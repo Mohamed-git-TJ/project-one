@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import TaskDetailsModal from "@/components/TaskDetailsModal";
 import WeeklyCalendar from "@/components/WeeklyCalendar";
+import { useSettings } from "@/components/SettingsProvider";
 import DraggableItem from "@/components/DraggableItem";
 import {
   DndContext,
@@ -54,6 +55,7 @@ function PriorityIndicator({
 }: {
   priority?: "low" | "medium" | "high";
 }) {
+  const { showPriorityIndicators } = useSettings();
   const level = priority ?? "medium";
   const styles = {
     high: "bg-red-400",
@@ -65,6 +67,8 @@ function PriorityIndicator({
     medium: "Medium priority",
     low: "Low priority",
   };
+
+  if (!showPriorityIndicators) return null;
 
   return (
     <span
@@ -198,6 +202,10 @@ function TaskReorderDropZone({
 }
 
 export default function InboxCard() {
+  const { captureDestination, confirmTaskDeletion } = useSettings();
+  const [todayInput, setTodayInput] = useState("");
+  const captureInputs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const [captureRequest, setCaptureRequest] = useState(0);
   const items = (useQuery(api.tasks.getTasks) as Item[]) || [];
   const projects = useQuery(api.projects.getProjects) || [];
 
@@ -271,7 +279,16 @@ export default function InboxCard() {
   );
 
   const [detailsRecurrenceEndDate, setDetailsRecurrenceEndDate] = useState("");
-  const [focusInboxInput, setFocusInboxInput] = useState(false);
+  const openCapture = React.useCallback(() => {
+    setExpanded(captureDestination);
+    setCaptureRequest((value) => value + 1);
+  }, [captureDestination]);
+
+  useEffect(() => {
+    if (captureRequest && expanded === captureDestination) {
+      captureInputs.current[captureDestination]?.focus();
+    }
+  }, [captureRequest, expanded, captureDestination]);
 
   // Stage F: centralized mutation feedback and synchronous duplicate protection.
   const pendingActions = useRef(new Set<string>());
@@ -327,7 +344,12 @@ export default function InboxCard() {
       `create:${status}`,
       "Task created",
       "Could not create task. Please retry.",
-      () => createTask({ title: title.trim(), status }),
+      () =>
+        createTask({
+          title: title.trim(),
+          status,
+          ...(status === "scheduled" ? { date: new Date().toISOString() } : {}),
+        }),
     );
     return result.ok;
   };
@@ -351,28 +373,21 @@ export default function InboxCard() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  // Every task deletion entry point requests confirmation first.
-  const deleteItem = React.useCallback(
-    async (id: Id<"tasks">): Promise<void> => {
-      setDeleteError("");
-      setPendingDeleteId(id);
-    },
-    [],
-  );
-
-  const confirmDelete = async () => {
-    if (!pendingDeleteId || isDeleting) return;
+  const deleteLock = useRef(false);
+  const performDelete = async (id: Id<"tasks">) => {
+    if (deleteLock.current) return;
+    deleteLock.current = true;
     setIsDeleting(true);
     setDeleteError("");
     try {
-      await deleteTaskMutation({ id: pendingDeleteId });
-      if (selectedTask?._id === pendingDeleteId) setSelectedTask(null);
-      if (highlightedTask === pendingDeleteId) setHighlightedTask(null);
-      if (editingId === pendingDeleteId) {
+      await deleteTaskMutation({ id: id });
+      if (selectedTask?._id === id) setSelectedTask(null);
+      if (highlightedTask === id) setHighlightedTask(null);
+      if (editingId === id) {
         setEditingId(null);
         setEditingText("");
       }
-      if (compactEditingId === pendingDeleteId) {
+      if (compactEditingId === id) {
         setCompactEditingId(null);
         setCompactEditingText("");
       }
@@ -383,8 +398,21 @@ export default function InboxCard() {
       setDeleteError("Unable to delete this task. Please try again.");
       notify("error", "Unable to delete this task. Please try again.");
     } finally {
+      deleteLock.current = false;
       setIsDeleting(false);
     }
+  };
+  const deleteItem = async (id: Id<"tasks">): Promise<void> => {
+    if (deleteLock.current) return;
+    if (confirmTaskDeletion) {
+      setDeleteError("");
+      setPendingDeleteId(id);
+    } else {
+      await performDelete(id);
+    }
+  };
+  const confirmDelete = async () => {
+    if (pendingDeleteId) await performDelete(pendingDeleteId);
   };
 
   const completeItem = async (id: Id<"tasks">): Promise<void> => {
@@ -540,8 +568,7 @@ export default function InboxCard() {
 
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
-        setExpanded("inbox");
-        setFocusInboxInput(true);
+        openCapture();
       }
 
       if (e.key === "Escape") {
@@ -560,7 +587,7 @@ export default function InboxCard() {
     window.addEventListener("keydown", handleKeyDown);
 
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedTask, deleteItem, pendingDeleteId, isDeleting]);
+  }, [selectedTask, deleteItem, pendingDeleteId, isDeleting, openCapture]);
 
   const allContexts = Array.from(
     new Set([
@@ -793,7 +820,7 @@ export default function InboxCard() {
         openTaskDetails(item);
         setHighlightedTask(item._id);
       }}
-      className={`group flex items-center gap-3.5 rounded-xl border border-zinc-700/65 bg-[#282a2c]/90 px-4 py-4 shadow-[0_2px_10px_rgba(0,0,0,0.12)] transition-[background-color,border-color,box-shadow] duration-200 hover:border-zinc-500/80 hover:bg-zinc-800/90 hover:shadow-md ${
+      className={`mogtd-task-row group flex items-center gap-3.5 rounded-xl border border-zinc-700/65 bg-[#282a2c]/90 px-4 py-4 shadow-[0_2px_10px_rgba(0,0,0,0.12)] transition-[background-color,border-color,box-shadow] duration-200 hover:border-zinc-500/80 hover:bg-zinc-800/90 hover:shadow-md ${
         highlightedTask === item._id ? "ring-1 ring-zinc-300/60" : ""
       } ${item.completed ? "opacity-55" : ""}`}
     >
@@ -1133,10 +1160,7 @@ export default function InboxCard() {
             </div>
 
             <button
-              onClick={() => {
-                setExpanded("inbox");
-                setFocusInboxInput(true);
-              }}
+              onClick={openCapture}
               className="rounded-xl border border-zinc-600/70 bg-gradient-to-b from-zinc-700 to-zinc-800 px-5 py-3 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(0,0,0,0.24)] transition hover:border-zinc-400 hover:from-zinc-600 hover:to-zinc-700"
             >
               + Capture
@@ -1166,12 +1190,12 @@ export default function InboxCard() {
                       setExpanded(expanded === "today" ? null : "today");
                     }
                   }}
-                  className="group cursor-pointer border-b border-zinc-700/65 px-5 pb-5 pt-5 transition-colors duration-200 bg-[#23354b] hover:bg-[#2c4059] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/60"
+                  className="group cursor-pointer border-b border-zinc-700/65 px-5 pb-5 pt-5 transition-colors duration-200 mogtd-section-header bg-[#23354b] hover:bg-[#2c4059] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/60"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <div className="flex items-center gap-2">
-                        <CardTitle className="text-2xl font-semibold tracking-tight text-[#bfdbfe]">
+                        <CardTitle className="text-2xl font-semibold tracking-tight mogtd-section-title text-[#bfdbfe]">
                           Today
                         </CardTitle>
                         {expanded !== "today" && (
@@ -1210,6 +1234,25 @@ export default function InboxCard() {
                     expanded === "today" ? "overscroll-contain" : ""
                   }`}
                 >
+                  {expanded === "today" && (
+                    <Textarea
+                      ref={(node) => {
+                        captureInputs.current.today = node;
+                      }}
+                      className="mb-4 min-h-16 resize-none border-zinc-700 bg-zinc-900 text-sm shadow-none focus-visible:ring-zinc-300/60"
+                      placeholder="Capture a task for today..."
+                      aria-label="Capture a task for today"
+                      value={todayInput}
+                      onChange={(e) => setTodayInput(e.target.value)}
+                      onKeyDown={async (e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          if (await addItem(todayInput, "scheduled"))
+                            setTodayInput("");
+                        }
+                      }}
+                    />
+                  )}
                   {todayItems.length === 0 ? (
                     <div className="flex min-h-[230px] flex-col items-center justify-center text-center">
                       <div className="mb-3 text-2xl text-zinc-500">○</div>
@@ -1224,7 +1267,7 @@ export default function InboxCard() {
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-2.5 pr-1">
+                    <div className="mogtd-task-list space-y-2.5 pr-1">
                       {todayItems.map((item) => (
                         <TaskReorderDropZone
                           key={item._id}
@@ -1290,11 +1333,11 @@ export default function InboxCard() {
                         setExpanded(expanded === "inbox" ? null : "inbox");
                       }
                     }}
-                    className="group relative cursor-pointer pt-4 pb-2 transition-colors duration-200 bg-[#352b49] hover:bg-[#403454] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/60"
+                    className="group relative cursor-pointer pt-4 pb-2 transition-colors duration-200 mogtd-section-header bg-[#352b49] hover:bg-[#403454] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/60"
                   >
                     <div className="flex items-center justify-between">
                       <div>
-                        <CardTitle className="text-sm font-semibold text-[#c4b5fd]">
+                        <CardTitle className="text-sm font-semibold mogtd-section-title text-[#c4b5fd]">
                           Inbox
                         </CardTitle>
 
@@ -1323,7 +1366,9 @@ export default function InboxCard() {
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Textarea
-                      autoFocus={focusInboxInput && expanded === "inbox"}
+                      ref={(node) => {
+                        captureInputs.current.inbox = node;
+                      }}
                       className="min-h-16 resize-none border-zinc-700 bg-zinc-900 text-sm shadow-none focus-visible:ring-zinc-300/60"
                       placeholder="Capture something..."
                       value={inboxInput}
@@ -1343,7 +1388,7 @@ export default function InboxCard() {
                         expanded === "inbox"
                           ? "mt-4"
                           : "mt-3 max-h-28 overflow-y-auto mogtd-scrollbar"
-                      } space-y-2.5 pr-1`}
+                      } mogtd-task-list space-y-2.5 pr-1`}
                     >
                       {inboxItems.length === 0 ? (
                         <p className="py-2 text-xs text-zinc-400">
@@ -1367,7 +1412,9 @@ export default function InboxCard() {
                         onClick={() => {
                           setExpanded("inbox");
 
-                          setFocusInboxInput(true);
+                          requestAnimationFrame(() =>
+                            captureInputs.current.inbox?.focus(),
+                          );
                         }}
                         className="mt-3 text-xs font-medium text-zinc-400 hover:text-zinc-100"
                       >
@@ -1401,11 +1448,11 @@ export default function InboxCard() {
                         );
                       }
                     }}
-                    className="group relative cursor-pointer pt-4 pb-2 transition-colors duration-200 bg-[#403522] hover:bg-[#4c402b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/60"
+                    className="group relative cursor-pointer pt-4 pb-2 transition-colors duration-200 mogtd-section-header bg-[#403522] hover:bg-[#4c402b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400/60"
                   >
                     <div className="flex items-center justify-between">
                       <div>
-                        <CardTitle className="text-sm font-semibold text-[#fcd34d]">
+                        <CardTitle className="text-sm font-semibold mogtd-section-title text-[#fcd34d]">
                           Incubator
                         </CardTitle>
 
@@ -1435,6 +1482,9 @@ export default function InboxCard() {
                   >
                     <Textarea
                       className="min-h-16 resize-none border-zinc-700 bg-zinc-900 text-sm shadow-none focus-visible:ring-zinc-300/60"
+                      ref={(node) => {
+                        captureInputs.current.incubator = node;
+                      }}
                       placeholder="Add long-term idea..."
                       value={incubatorInput}
                       onChange={(e) => setIncubatorInput(e.target.value)}
@@ -1453,7 +1503,7 @@ export default function InboxCard() {
                         expanded === "incubator"
                           ? "mt-4"
                           : "mt-3 max-h-28 overflow-y-auto mogtd-scrollbar"
-                      } space-y-2.5 pr-1`}
+                      } mogtd-task-list space-y-2.5 pr-1`}
                     >
                       {incubatorItems.length === 0 ? (
                         <p className="py-2 text-xs text-zinc-400">

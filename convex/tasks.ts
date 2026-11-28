@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { DEFAULT_SETTINGS } from "../lib/settings";
 
 const statusValidator = v.union(
   v.literal("inbox"),
@@ -141,9 +142,13 @@ export const createTask = mutation({
     contexts: v.optional(v.array(v.string())),
     date: v.optional(v.string()),
   },
+
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Not authenticated");
+
+    if (!identity) {
+      throw new Error("Not authenticated");
+    }
 
     const title = args.title.trim();
 
@@ -154,14 +159,22 @@ export const createTask = mutation({
     if (
       args.date !== undefined &&
       !Number.isFinite(new Date(args.date).getTime())
-    )
+    ) {
       throw new Error("Invalid task date");
+    }
+
+    const settings = await ctx.db
+      .query("settings")
+      .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+      .unique();
+
     return await ctx.db.insert("tasks", {
       userId: identity.subject,
       title,
       status: args.status,
       date: args.status === "scheduled" ? args.date : undefined,
       completed: false,
+      priority: settings?.defaultPriority ?? DEFAULT_SETTINGS.defaultPriority,
       contexts: args.contexts,
       createdAt: Date.now(),
     });

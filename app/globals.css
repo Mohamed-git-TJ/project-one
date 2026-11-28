@@ -46,6 +46,10 @@
   --radius-4xl: calc(var(--radius) + 16px);
 }
 
+/* ========================================
+   MoGTD — Global theme
+   ======================================== */
+
 :root,
 .dark {
   color-scheme: dark;
@@ -70,6 +74,9 @@
   --input: #27272a;
   --ring: #a1a1aa;
   --radius: 0.75rem;
+
+  /* Sidebar */
+
   --sidebar: #191a1c;
   --sidebar-foreground: #e4e4e7;
   --sidebar-primary: #fafafa;
@@ -80,6 +87,7 @@
   --sidebar-ring: #a1a1aa;
 
   /* Scrollbar colours */
+
   --scrollbar-track: transparent;
   --scrollbar-thumb: #52525b;
   --scrollbar-hover: #71717a;
@@ -102,6 +110,7 @@
    ======================================== */
 
 /* Standard scrollbar styling */
+
 html,
 body,
 * {
@@ -110,6 +119,7 @@ body,
 }
 
 /* Chrome, Edge and Safari */
+
 @supports selector(::-webkit-scrollbar) {
   html,
   body,
@@ -150,4 +160,38 @@ body,
   *::-webkit-scrollbar-corner {
     background: transparent;
   }
+}
+
+/* ========================================
+   MoGTD — Appearance preferences
+   ======================================== */
+
+[data-coloured-headers="false"] .mogtd-section-header {
+  background: #282a2c !important;
+  border-color: #35363a !important;
+}
+
+[data-coloured-headers="false"] .mogtd-section-header:hover {
+  background: #303236 !important;
+}
+
+[data-coloured-headers="false"] .mogtd-section-title {
+  color: #e4e4e7 !important;
+}
+
+/* ========================================
+   MoGTD — Display density
+   ======================================== */
+
+[data-display-density="compact"] .mogtd-task-row {
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
+
+[data-display-density="compact"] .mogtd-task-list > :not(:last-child) {
+  margin-bottom: 4px !important;
+}
+
+[data-display-density="compact"] .mogtd-task-list {
+  row-gap: 4px !important;
 }

@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+
 export default defineSchema({
   tasks: defineTable({
     userId: v.string(),
@@ -22,12 +23,14 @@ export default defineSchema({
     order: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
+
   projects: defineTable({
     userId: v.string(),
     name: v.string(),
     description: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_user", ["userId"]),
+
   reminders: defineTable({
     userId: v.string(),
     title: v.string(),
@@ -36,5 +39,37 @@ export default defineSchema({
     time: v.optional(v.string()),
     dismissed: v.boolean(),
     createdAt: v.number(),
+  }).index("by_user", ["userId"]),
+
+  settings: defineTable({
+    userId: v.string(),
+
+    defaultPriority: v.union(
+      v.literal("low"),
+      v.literal("medium"),
+      v.literal("high"),
+    ),
+
+    colouredHeaders: v.optional(v.boolean()),
+
+    displayDensity: v.optional(
+      v.union(v.literal("comfortable"), v.literal("compact")),
+    ),
+
+    weekStartsOn: v.optional(v.union(v.literal("monday"), v.literal("sunday"))),
+
+    visibleTasksPerDay: v.optional(
+      v.union(v.literal("3"), v.literal("5"), v.literal("all")),
+    ),
+
+    showCompletedTasks: v.optional(v.boolean()),
+
+    captureDestination: v.optional(
+      v.union(v.literal("inbox"), v.literal("today"), v.literal("incubator")),
+    ),
+
+    showPriorityIndicators: v.optional(v.boolean()),
+
+    confirmTaskDeletion: v.optional(v.boolean()),
   }).index("by_user", ["userId"]),
 });

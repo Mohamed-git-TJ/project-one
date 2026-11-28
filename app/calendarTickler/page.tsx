@@ -11,6 +11,7 @@ import {
 } from "convex/react";
 
 import TaskDetailsModal from "@/components/TaskDetailsModal";
+import { useSettings } from "@/components/SettingsProvider";
 
 import {
   DndContext,
@@ -138,6 +139,7 @@ function Chip({
   onOpen: () => void;
   disabled: boolean;
 }) {
+  const { showPriorityIndicators } = useSettings();
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: entry.id,
     disabled,
@@ -170,9 +172,9 @@ function Chip({
         onClick={onOpen}
         disabled={disabled}
         title={entry.title}
-        className="min-w-0 flex-1 truncate py-1 text-left"
+        className="min-w-0 flex-1 truncate py-1 [[data-display-density=compact]_&]:py-0.5 text-left"
       >
-        {!entry.reminder && (
+        {!entry.reminder && showPriorityIndicators && (
           <span
             className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${entry.priority === "high" ? "bg-red-400" : entry.priority === "low" ? "bg-zinc-500" : "bg-amber-400"}`}
           />
@@ -241,6 +243,8 @@ function PanelHandle({
   );
 }
 function MonthlyCalendar() {
+  const settings = useSettings();
+  const weekStartsOn = settings.weekStartsOn === "sunday" ? 0 : 1;
   // DRAG AND DROP
 
   const sensors = useSensors(
@@ -406,11 +410,11 @@ function MonthlyCalendar() {
 
   const days = useMemo(() => {
     const first = startOfWeek(month, {
-      weekStartsOn: 1,
+      weekStartsOn,
     });
 
     return Array.from({ length: 42 }, (_, i) => addDays(first, i));
-  }, [month]);
+  }, [month, weekStartsOn]);
 
   // ==================== GROUP TASKS AND REMINDERS ====================
 
@@ -436,7 +440,11 @@ function MonthlyCalendar() {
 
     if (showTasks) {
       for (const task of tasks ?? []) {
-        if (task.status !== "scheduled" || !task.date) {
+        if (
+          task.status !== "scheduled" ||
+          !task.date ||
+          (!settings.showCompletedTasks && task.completed)
+        ) {
           continue;
         }
 
@@ -469,7 +477,14 @@ function MonthlyCalendar() {
     }
 
     return map;
-  }, [tasks, reminders, showTasks, showReminders, showDismissed]);
+  }, [
+    tasks,
+    reminders,
+    showTasks,
+    showReminders,
+    showDismissed,
+    settings.showCompletedTasks,
+  ]);
 
   // SELECTED DAY
 
@@ -912,16 +927,17 @@ function MonthlyCalendar() {
                 {/* WEEKDAY HEADINGS */}
 
                 <div className="grid grid-cols-7 gap-1">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(
-                    (day) => (
-                      <div
-                        key={day}
-                        className="py-2 text-center text-xs font-medium uppercase tracking-wider text-zinc-500"
-                      >
-                        {day}
-                      </div>
-                    ),
-                  )}
+                  {(weekStartsOn === 0
+                    ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+                    : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                  ).map((day) => (
+                    <div
+                      key={day}
+                      className="py-2 text-center text-xs font-medium uppercase tracking-wider text-zinc-500"
+                    >
+                      {day}
+                    </div>
+                  ))}
                 </div>
 
                 {/* MONTH DAYS */}
@@ -959,6 +975,11 @@ function MonthlyCalendar() {
                         priority: task.priority,
                       })),
                     ];
+
+                    const visibleEntries =
+                      settings.visibleTasksPerDay === "all"
+                        ? entries
+                        : entries.slice(0, Number(settings.visibleTasksPerDay));
 
                     return (
                       <DayCell
@@ -1012,7 +1033,7 @@ function MonthlyCalendar() {
                         {/* DRAGGABLE ENTRIES */}
 
                         <div className="space-y-1">
-                          {entries.slice(0, 3).map((entry) => (
+                          {visibleEntries.map((entry) => (
                             <Chip
                               key={entry.id}
                               entry={entry}
@@ -1033,13 +1054,13 @@ function MonthlyCalendar() {
                             />
                           ))}
 
-                          {entries.length > 3 && (
+                          {entries.length > visibleEntries.length && (
                             <button
                               type="button"
                               onClick={() => expandDay(date)}
                               className="w-full px-1 text-left text-[11px] text-zinc-400 hover:text-zinc-100"
                             >
-                              +{entries.length - 3} more
+                              +{entries.length - visibleEntries.length} more
                             </button>
                           )}
                         </div>
@@ -1204,8 +1225,8 @@ function MonthlyCalendar() {
                 ref={expandedScroll}
                 className={
                   expandedDay
-                    ? "mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1"
-                    : "space-y-3"
+                    ? "mogtd-task-list mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1"
+                    : "mogtd-task-list space-y-3"
                 }
               >
                 {/* EMPTY DAY */}
@@ -1226,7 +1247,7 @@ function MonthlyCalendar() {
                 {active.reminders.map((reminder) => (
                   <div
                     key={reminder._id}
-                    className={`rounded-lg border border-amber-400/15 bg-amber-400/5 p-3 ${
+                    className={`mogtd-task-row rounded-lg border border-amber-400/15 bg-amber-400/5 p-3 ${
                       reminder.dismissed ? "opacity-50" : ""
                     }`}
                   >
@@ -1365,7 +1386,7 @@ function MonthlyCalendar() {
                 {active.tasks.map((task) => (
                   <div
                     key={task._id}
-                    className="flex items-start gap-3 rounded-lg border border-zinc-700/60 bg-[#222426] p-3"
+                    className="mogtd-task-row flex items-start gap-3 rounded-lg border border-zinc-700/60 bg-[#222426] p-3"
                   >
                     <PanelHandle
                       id={task._id}
@@ -1401,9 +1422,11 @@ function MonthlyCalendar() {
                             : "text-zinc-200"
                         }`}
                       >
-                        <span
-                          className={`mr-2 inline-block h-2 w-2 rounded-full ${task.priority === "high" ? "bg-red-400" : task.priority === "low" ? "bg-zinc-500" : "bg-amber-400"}`}
-                        />
+                        {settings.showPriorityIndicators && (
+                          <span
+                            className={`mr-2 inline-block h-2 w-2 rounded-full ${task.priority === "high" ? "bg-red-400" : task.priority === "low" ? "bg-zinc-500" : "bg-amber-400"}`}
+                          />
+                        )}
                         {task.title}
                       </button>
 
@@ -1453,7 +1476,7 @@ function MonthlyCalendar() {
               {due.map((reminder) => (
                 <div
                   key={reminder._id}
-                  className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-700/60 p-3"
+                  className="mogtd-task-row flex flex-wrap items-center gap-2 rounded-lg border border-zinc-700/60 p-3"
                 >
                   <button
                     className="min-w-0 flex-1 text-left"
@@ -1990,6 +2013,7 @@ function MonthlyTaskDetails({
   const complete = useMutation(api.tasks.toggleComplete);
 
   const remove = useMutation(api.tasks.deleteTask);
+  const { confirmTaskDeletion } = useSettings();
 
   // ACTION STATE
 
@@ -2202,7 +2226,7 @@ function MonthlyTaskDetails({
   // ==================== DELETE TASK ====================
 
   async function deleteItem(id: Id<"tasks">) {
-    if (window.confirm("Delete this task?")) {
+    if (!confirmTaskDeletion || window.confirm("Delete this task?")) {
       await run(
         () => remove({ id }),
 

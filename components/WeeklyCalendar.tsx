@@ -36,6 +36,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import type { Id } from "../convex/_generated/dataModel";
 import DraggableItem from "./DraggableItem";
+import { useSettings } from "./SettingsProvider";
 
 type CalendarTask = {
   _id: Id<"tasks">;
@@ -63,6 +64,7 @@ function PriorityIndicator({
 }: {
   priority?: "low" | "medium" | "high";
 }) {
+  const { showPriorityIndicators } = useSettings();
   const level = priority ?? "medium";
 
   const styles = {
@@ -76,6 +78,8 @@ function PriorityIndicator({
     medium: "Medium priority",
     low: "Low priority",
   };
+
+  if (!showPriorityIndicators) return null;
 
   return (
     <span
@@ -167,7 +171,11 @@ function CalendarDay({
       (a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0),
     );
 
-  const visibleItems = dayItems.slice(0, 3);
+  const { visibleTasksPerDay } = useSettings();
+  const visibleItems =
+    visibleTasksPerDay === "all"
+      ? dayItems
+      : dayItems.slice(0, Number(visibleTasksPerDay));
   const remainingCount = Math.max(dayItems.length - visibleItems.length, 0);
 
   const submitNewTask = async () => {
@@ -237,7 +245,7 @@ function CalendarDay({
         </div>
       </button>
 
-      <div className="space-y-2">
+      <div className="mogtd-task-list space-y-2">
         {visibleItems.map((item) => (
           <DraggableItem
             key={item._id}
@@ -267,7 +275,7 @@ function CalendarDay({
                 <button
                   type="button"
                   onClick={() => openTaskDetails(item)}
-                  className={`flex min-w-0 flex-1 items-center gap-2 truncate rounded-md px-1.5 py-1 text-left text-xs transition hover:bg-zinc-900 ${
+                  className={`flex min-w-0 flex-1 items-center gap-2 truncate rounded-md px-1.5 py-1 [[data-display-density=compact]_&]:py-0.5 text-left text-xs transition hover:bg-zinc-900 ${
                     item.completed
                       ? "text-zinc-500 line-through"
                       : "text-zinc-200"
@@ -389,7 +397,7 @@ function SortableDayTask({
         transform: CSS.Transform.toString(transform),
         transition,
       }}
-      className={`flex min-w-0 items-center gap-3 rounded-xl border border-zinc-700/65 bg-[#292b2d] p-3.5 shadow-sm transition-colors hover:border-zinc-500 hover:bg-zinc-800/70 ${
+      className={`mogtd-task-row flex min-w-0 items-center gap-3 rounded-xl border border-zinc-700/65 bg-[#292b2d] p-3.5 shadow-sm transition-colors hover:border-zinc-500 hover:bg-zinc-800/70 ${
         isDragging ? "z-10 opacity-50" : ""
       }`}
     >
@@ -551,6 +559,11 @@ function DayDetailModal({
       (a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0),
     );
 
+  const { showCompletedTasks } = useSettings();
+  const displayedItems = dayItems.filter(
+    (task) => showCompletedTasks || !task.completed,
+  );
+
   const submitNewTask = async () => {
     const title = newTaskTitle.trim();
     if (!title || saving) return;
@@ -576,15 +589,15 @@ function DayDetailModal({
       }}
     >
       <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-zinc-600/70 bg-[#191a1c] shadow-[0_35px_110px_rgba(0,0,0,0.8)]">
-        <div className="flex items-center justify-between border-b border-emerald-900/70 bg-gradient-to-r from-[#203c32] to-[#203c32] px-5 py-6 sm:px-7">
+        <div className="mogtd-section-header flex items-center justify-between border-b border-emerald-900/70 bg-[#203c32] px-5 py-6 sm:px-7">
           <div>
             <h3 className="text-lg font-semibold text-zinc-100">
               {format(day, "EEEE, d MMMM yyyy")}
             </h3>
 
             <p className="mt-1 text-xs text-zinc-500">
-              {dayItems.length} {dayItems.length === 1 ? "task" : "tasks"}{" "}
-              scheduled
+              {displayedItems.length}{" "}
+              {displayedItems.length === 1 ? "task" : "tasks"} scheduled
             </p>
           </div>
 
@@ -599,10 +612,10 @@ function DayDetailModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto mogtd-scrollbar p-5 sm:p-8">
-          {dayItems.length === 0 ? (
+          {displayedItems.length === 0 ? (
             <div className="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-center">
               <p className="text-sm text-zinc-400">
-                No tasks scheduled for this day.
+                No visible tasks for this day.
               </p>
 
               <p className="mt-1 text-xs text-zinc-600">
@@ -617,17 +630,27 @@ function DayDetailModal({
 
                 if (!over || active.id === over.id) return;
 
-                const oldIndex = dayItems.findIndex(
+                const oldIndex = displayedItems.findIndex(
                   (task: CalendarTask) => task._id === active.id,
                 );
 
-                const newIndex = dayItems.findIndex(
+                const newIndex = displayedItems.findIndex(
                   (task: CalendarTask) => task._id === over.id,
                 );
 
                 if (oldIndex < 0 || newIndex < 0) return;
 
-                const reordered = arrayMove(dayItems, oldIndex, newIndex);
+                const reorderedVisible = arrayMove(
+                  displayedItems,
+                  oldIndex,
+                  newIndex,
+                );
+                let visibleIndex = 0;
+                const reordered = dayItems.map((task) =>
+                  showCompletedTasks || !task.completed
+                    ? reorderedVisible[visibleIndex++]
+                    : task,
+                );
 
                 const dayStart = new Date(day);
                 dayStart.setHours(0, 0, 0, 0);
@@ -643,11 +666,11 @@ function DayDetailModal({
               }}
             >
               <SortableContext
-                items={dayItems.map((task) => task._id)}
+                items={displayedItems.map((task) => task._id)}
                 strategy={verticalListSortingStrategy}
               >
-                <div className="space-y-2">
-                  {dayItems.map((item) => (
+                <div className="mogtd-task-list space-y-2">
+                  {displayedItems.map((item) => (
                     <SortableDayTask
                       key={item._id}
                       item={item}
@@ -741,8 +764,12 @@ export default function WeeklyCalendar({
   projectControls,
   contextControls,
 }: WeeklyCalendarProps) {
-  const [weekStart, setWeekStart] = useState(() =>
-    startOfWeek(new Date(), { weekStartsOn: 1 }),
+  const settings = useSettings();
+  const weekStartsOn = settings.weekStartsOn === "sunday" ? 0 : 1;
+  const [weekAnchor, setWeekAnchor] = useState(() => new Date());
+  const weekStart = useMemo(
+    () => startOfWeek(weekAnchor, { weekStartsOn }),
+    [weekAnchor, weekStartsOn],
   );
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -779,30 +806,32 @@ export default function WeeklyCalendar({
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    if (!query) return items;
-
-    return items.filter((item) => item.title.toLowerCase().includes(query));
-  }, [items, searchQuery]);
+    return items.filter(
+      (item) =>
+        (settings.showCompletedTasks || !item.completed) &&
+        (!query || item.title.toLowerCase().includes(query)),
+    );
+  }, [items, searchQuery, settings.showCompletedTasks]);
 
   const goPreviousWeek = () => {
-    setWeekStart((current) => subWeeks(current, 1));
+    setWeekAnchor((current) => subWeeks(current, 1));
   };
 
   const goNextWeek = () => {
-    setWeekStart((current) => addWeeks(current, 1));
+    setWeekAnchor((current) => addWeeks(current, 1));
   };
 
   const goToday = () => {
     const today = new Date();
 
-    setWeekStart(startOfWeek(today, { weekStartsOn: 1 }));
+    setWeekAnchor(today);
     setSelectedDate(today);
     setExpandedDay(null);
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-900/70 bg-[#203c32] px-4 py-3">
+      <div className="mogtd-section-header flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-900/70 bg-[#203c32] px-4 py-3">
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -831,7 +860,7 @@ export default function WeeklyCalendar({
           </button>
         </div>
 
-        <div className="text-sm font-medium text-emerald-100">
+        <div className="mogtd-section-title text-sm font-medium text-emerald-100">
           {format(weekStart, "d MMM")} – {format(weekDays[6], "d MMM yyyy")}
         </div>
 
@@ -951,7 +980,7 @@ export default function WeeklyCalendar({
           shown
         </span>
 
-        <span>Week starts Monday</span>
+        <span>Week starts {weekStartsOn === 0 ? "Sunday" : "Monday"}</span>
       </div>
     </div>
   );

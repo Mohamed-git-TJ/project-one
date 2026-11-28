@@ -10,6 +10,7 @@
 
 import type * as projects from "../projects.js";
 import type * as reminders from "../reminders.js";
+import type * as settings from "../settings.js";
 import type * as tasks from "../tasks.js";
 
 import type {
@@ -21,6 +22,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   reminders: typeof reminders;
+  settings: typeof settings;
   tasks: typeof tasks;
 }>;
 

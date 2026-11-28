@@ -1,6 +1,7 @@
 import { query, mutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
+import { DEFAULT_SETTINGS } from "../lib/settings";
 
 const fields = {
   title: v.string(),
@@ -67,6 +68,7 @@ async function owned(ctx: MutationCtx, id: Id<"reminders">) {
 
 export const getReminders = query({
   args: {},
+
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
 
@@ -83,6 +85,7 @@ export const getReminders = query({
 
 export const createReminder = mutation({
   args: fields,
+
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
 
@@ -106,6 +109,7 @@ export const updateReminder = mutation({
     id: v.id("reminders"),
     ...fields,
   },
+
   handler: async (ctx, args) => {
     await owned(ctx, args.id);
 
@@ -120,6 +124,7 @@ export const setDismissed = mutation({
     id: v.id("reminders"),
     dismissed: v.boolean(),
   },
+
   handler: async (ctx, args) => {
     await owned(ctx, args.id);
 
@@ -135,6 +140,7 @@ export const deleteReminder = mutation({
   args: {
     id: v.id("reminders"),
   },
+
   handler: async (ctx, args) => {
     await owned(ctx, args.id);
 
@@ -149,6 +155,7 @@ export const moveReminder = mutation({
     id: v.id("reminders"),
     date: v.string(),
   },
+
   handler: async (ctx, args) => {
     const reminder = await owned(ctx, args.id);
 
@@ -169,8 +176,14 @@ export const convertToInboxTask = mutation({
   args: {
     id: v.id("reminders"),
   },
+
   handler: async (ctx, args) => {
     const reminder = await owned(ctx, args.id);
+
+    const settings = await ctx.db
+      .query("settings")
+      .withIndex("by_user", (q) => q.eq("userId", reminder.userId))
+      .unique();
 
     const taskId = await ctx.db.insert("tasks", {
       userId: reminder.userId,
@@ -178,6 +191,7 @@ export const convertToInboxTask = mutation({
       notes: reminder.notes,
       status: "inbox",
       completed: false,
+      priority: settings?.defaultPriority ?? DEFAULT_SETTINGS.defaultPriority,
       createdAt: Date.now(),
     });
 
