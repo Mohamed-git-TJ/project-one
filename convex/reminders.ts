@@ -2,6 +2,7 @@ import { query, mutation, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { DEFAULT_SETTINGS } from "../lib/settings";
+import { getActiveIdentity } from "./accountGuard";
 
 const fields = {
   title: v.string(),
@@ -49,7 +50,7 @@ function validate(args: {
 }
 
 async function owned(ctx: MutationCtx, id: Id<"reminders">) {
-  const identity = await ctx.auth.getUserIdentity();
+  const identity = await getActiveIdentity(ctx);
 
   if (!identity) {
     throw new Error("Not authenticated");
@@ -70,7 +71,7 @@ export const getReminders = query({
   args: {},
 
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) return [];
 
@@ -87,7 +88,7 @@ export const createReminder = mutation({
   args: fields,
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");

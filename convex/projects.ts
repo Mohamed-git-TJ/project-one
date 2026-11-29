@@ -1,10 +1,11 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { getActiveIdentity } from "./accountGuard";
 
 // GET PROJECTS
 export const getProjects = query({
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) return [];
 
@@ -23,7 +24,7 @@ export const createProject = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -53,7 +54,7 @@ export const updateProject = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -89,7 +90,7 @@ export const deleteProject = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");

@@ -1,12 +1,13 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { DEFAULT_SETTINGS } from "../lib/settings";
+import { getActiveIdentity } from "./accountGuard";
 
 export const get = query({
   args: {},
 
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       return DEFAULT_SETTINGS;
@@ -74,7 +75,7 @@ export const save = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");

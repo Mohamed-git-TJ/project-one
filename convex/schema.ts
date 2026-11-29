@@ -72,4 +72,9 @@ export default defineSchema({
 
     confirmTaskDeletion: v.optional(v.boolean()),
   }).index("by_user", ["userId"]),
+
+  deletedAccounts: defineTable({
+    userId: v.string(),
+    deletedAt: v.number(),
+  }).index("by_user", ["userId"]),
 });

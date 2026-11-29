@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import { DEFAULT_SETTINGS } from "../lib/settings";
+import { getActiveIdentity } from "./accountGuard";
 
 const statusValidator = v.union(
   v.literal("inbox"),
@@ -124,7 +125,7 @@ function calculateNextOccurrence(
 // GET TASKS
 export const getTasks = query({
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
     if (!identity) return [];
 
     return await ctx.db
@@ -144,7 +145,7 @@ export const createTask = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -190,7 +191,7 @@ export const updateTask = mutation({
     projectId: v.optional(v.id("projects")),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -253,7 +254,7 @@ export const editTask = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -299,7 +300,7 @@ export const updateTaskDetails = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -422,7 +423,7 @@ export const toggleComplete = mutation({
   },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -534,7 +535,7 @@ export const reorderDayTasks = mutation({
     dayEnd: v.number(),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
     if (!identity) throw new Error("Not authenticated");
 
     if (new Set(args.taskIds).size !== args.taskIds.length) {
@@ -571,7 +572,7 @@ export const deleteTask = mutation({
   args: { id: v.id("tasks") },
 
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");
@@ -603,7 +604,7 @@ export const reorderTasksInList = mutation({
     dayEnd: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await getActiveIdentity(ctx);
 
     if (!identity) {
       throw new Error("Not authenticated");

@@ -10,7 +10,7 @@ import {
   useMutation,
 } from "convex/react";
 
-import { SignInButton, useClerk } from "@clerk/nextjs";
+import { SignInButton, useClerk, useUser } from "@clerk/nextjs";
 
 import {
   Settings as SettingsIcon,
@@ -20,11 +20,17 @@ import {
   Palette,
   Check,
   CalendarDays,
+  Database,
+  Download,
+  Folder,
+  CalendarClock,
+  ShieldAlert,
 } from "lucide-react";
 
 import { api } from "../../convex/_generated/api";
 
 import { DEFAULT_SETTINGS, type Settings } from "../../lib/settings";
+import { exportWorkspace, exportTasks } from "../../lib/workspaceExport";
 
 // ==================== SHARED STYLES ====================
 
@@ -110,16 +116,77 @@ function Preferences() {
   const save = useMutation(api.settings.save);
 
   const clerk = useClerk();
+  const { user } = useUser();
+  const accountLock = useRef(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [accountConfirmation, setAccountConfirmation] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [accountError, setAccountError] = useState("");
+  const workspace = useQuery(api.workspace.getWorkspace);
+  const [exportError, setExportError] = useState("");
+  const clearWorkspace = useMutation(api.workspace.clearWorkspace);
+  const clearLock = useRef(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState("");
+  const [clearNotice, setClearNotice] = useState("");
+  const hasData =
+    !!workspace &&
+    workspace.tasks.length +
+      workspace.projects.length +
+      workspace.reminders.length >
+      0;
+
+  async function confirmClear() {
+    if (
+      accountLock.current ||
+      !clearOpen ||
+      confirmation !== "DELETE" ||
+      clearLock.current ||
+      !hasData
+    )
+      return;
+    clearLock.current = true;
+    setClearing(true);
+    setClearError("");
+    try {
+      const result = await clearWorkspace({ confirmation: "DELETE" });
+      setClearNotice(
+        `Workspace cleared: ${result.tasks} tasks, ${result.projects} projects and ${result.reminders} reminders removed.`,
+      );
+      setClearOpen(false);
+      setConfirmation("");
+    } catch {
+      setClearError(
+        "Could not confirm that your workspace was cleared. Check your workspace before retrying.",
+      );
+    } finally {
+      clearLock.current = false;
+      setClearing(false);
+    }
+  }
+
+  function downloadData(format: "json" | "csv") {
+    if (!workspace) return;
+    setExportError("");
+    try {
+      if (format === "json") exportWorkspace(workspace);
+      else exportTasks(workspace);
+    } catch {
+      setExportError("Could not export your data. Please try again.");
+    }
+  }
   const lock = useRef(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const current = settings ?? DEFAULT_SETTINGS;
-  const disabled = !settings || busy;
+  const disabled = !settings || busy || deletingAccount;
 
   async function update(value: Partial<Settings>) {
-    if (lock.current) return;
+    if (lock.current || accountLock.current) return;
 
     lock.current = true;
     setBusy(true);
@@ -132,6 +199,31 @@ function Preferences() {
     } finally {
       lock.current = false;
       setBusy(false);
+    }
+  }
+
+  async function confirmAccountDeletion() {
+    if (
+      !user ||
+      !accountOpen ||
+      accountConfirmation !== "DELETE MY ACCOUNT" ||
+      accountLock.current ||
+      clearLock.current ||
+      lock.current
+    )
+      return;
+    accountLock.current = true;
+    setDeletingAccount(true);
+    setAccountError("");
+    try {
+      await user.delete();
+      window.location.replace("/");
+    } catch {
+      setAccountError(
+        "Account deletion could not be confirmed. If you need to verify your identity, use Manage account and its security settings. Check your account before retrying.",
+      );
+      accountLock.current = false;
+      setDeletingAccount(false);
     }
   }
 
@@ -557,9 +649,30 @@ function Preferences() {
           Account
         </h2>
 
+        <div className="flex items-center gap-4 p-5">
+          {user?.imageUrl ? (
+            <img
+              src={user.imageUrl}
+              alt=""
+              className="size-12 shrink-0 rounded-full border border-zinc-700 object-cover"
+            />
+          ) : (
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-[#303236]">
+              <UserRound className="size-6" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="break-words text-sm font-medium">
+              {user?.fullName || user?.username || "My account"}
+            </p>
+            <p className="break-all text-xs text-zinc-400">
+              {user?.primaryEmailAddress?.emailAddress || "Signed in to MoGTD"}
+            </p>
+          </div>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-4 p-5">
           <div>
-            <p className="text-sm font-medium">My account</p>
+            <p className="text-sm font-medium">Profile and security</p>
 
             <p className="mt-1 text-xs text-zinc-400">
               Manage your profile and security.
@@ -590,6 +703,308 @@ function Preferences() {
             Sign out
           </button>
         </div>
+      </section>
+
+      {/* DATA MANAGEMENT */}
+      <section className={section}>
+        <h2 className={sectionHeader}>
+          <Database className="size-4" /> Data management
+        </h2>
+        <div className="space-y-3 p-5">
+          <p className="text-sm font-medium">Your workspace</p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {[
+              {
+                label: "Tasks",
+                count: workspace?.tasks.length,
+                Icon: ListTodo,
+              },
+              {
+                label: "Projects",
+                count: workspace?.projects.length,
+                Icon: Folder,
+              },
+              {
+                label: "Reminders",
+                count: workspace?.reminders.length,
+                Icon: CalendarClock,
+              },
+            ].map(({ label, count, Icon }) => (
+              <div
+                key={label}
+                className="rounded-xl border border-zinc-700/60 bg-[#222426] p-4"
+              >
+                <Icon className="mb-2 size-4 text-zinc-400" />
+                <p className="text-2xl font-semibold tabular-nums">
+                  {count ?? "—"}
+                </p>
+                <p className="text-xs text-zinc-400">{label}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-zinc-400">
+            Counts include completed tasks and dismissed reminders.
+          </p>
+        </div>
+        {(
+          [
+            {
+              format: "json",
+              title: "Export workspace",
+              description:
+                "Download tasks, projects, reminders and preferences as JSON.",
+            },
+            {
+              format: "csv",
+              title: "Export tasks",
+              description:
+                "Download all tasks in a spreadsheet-compatible format.",
+            },
+          ] as const
+        ).map(({ format, title, description }) => (
+          <div
+            key={format}
+            className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-800 p-5"
+          >
+            <div>
+              <p className="text-sm font-medium">{title}</p>
+              <p className="mt-1 text-xs text-zinc-400">{description}</p>
+            </div>
+            <button
+              type="button"
+              className={button}
+              disabled={!workspace}
+              onClick={() => downloadData(format)}
+            >
+              <Download className="mr-2 inline size-4" />
+              {format.toUpperCase()}
+            </button>
+          </div>
+        ))}
+        {exportError && (
+          <p role="alert" className="px-5 pb-5 text-sm text-red-400">
+            {exportError}
+          </p>
+        )}
+      </section>
+
+      {/* DANGER ZONE */}
+      <section className="overflow-hidden rounded-2xl border border-red-900/70 bg-[#191a1c]">
+        <h2 className="flex items-center gap-2 border-b border-red-900/50 bg-[#301e20] px-5 py-4 font-semibold text-red-300">
+          <ShieldAlert className="size-4" /> Danger zone
+        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+          <div>
+            <p className="text-sm font-medium">Delete workspace data</p>
+            <p className="mt-1 text-xs text-zinc-400">
+              Permanently remove all tasks, projects and reminders. Your account
+              and preferences will remain.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/50 disabled:opacity-40"
+            disabled={
+              !hasData ||
+              clearing ||
+              clearOpen ||
+              accountOpen ||
+              deletingAccount
+            }
+            onClick={() => {
+              setClearOpen(true);
+              setConfirmation("");
+              setClearError("");
+              setClearNotice("");
+            }}
+          >
+            Clear data
+          </button>
+        </div>
+        {clearOpen && (
+          <form
+            className="space-y-4 border-t border-red-900/50 p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void confirmClear();
+            }}
+          >
+            <p className="text-sm font-medium text-red-300">
+              Delete workspace data?
+            </p>
+            <p className="text-sm text-zinc-400">
+              This cannot be undone. Export your workspace first if you want to
+              keep a copy. All workspace content at the time of deletion will be
+              removed.
+            </p>
+            <button
+              type="button"
+              className={button}
+              disabled={!workspace || clearing}
+              onClick={() => downloadData("json")}
+            >
+              Export workspace first
+            </button>
+            {exportError && (
+              <p role="alert" className="text-sm text-red-400">
+                {exportError}
+              </p>
+            )}
+            <label htmlFor="clear-confirmation" className="block text-sm">
+              Type DELETE to confirm.
+            </label>
+            <input
+              id="clear-confirmation"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              value={confirmation}
+              disabled={clearing}
+              onChange={(e) => setConfirmation(e.target.value)}
+              className="w-full rounded-lg border border-zinc-700 bg-[#111214] px-3 py-2 text-sm"
+              placeholder="DELETE"
+            />
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className={button}
+                disabled={clearing}
+                onClick={() => {
+                  setClearOpen(false);
+                  setConfirmation("");
+                  setClearError("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={confirmation !== "DELETE" || clearing || !hasData}
+                className="rounded-lg bg-red-800 px-4 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-40"
+              >
+                {clearing ? "Deleting…" : "Delete workspace"}
+              </button>
+            </div>
+            {clearError && (
+              <p role="alert" className="text-sm text-red-400">
+                {clearError}
+              </p>
+            )}
+          </form>
+        )}
+        {clearNotice && (
+          <p role="status" className="px-5 pb-5 text-sm text-zinc-300">
+            {clearNotice}
+          </p>
+        )}
+        {workspace && !hasData && (
+          <p className="px-5 pb-5 text-xs text-zinc-400">
+            Your workspace is empty.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-red-900/50 p-5">
+          <div>
+            <p className="text-sm font-medium">Delete account</p>
+            <p className="mt-1 text-xs text-zinc-400">
+              Permanently delete your account and associated workspace data.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={
+              !user ||
+              clearing ||
+              clearOpen ||
+              accountOpen ||
+              busy ||
+              deletingAccount
+            }
+            className="rounded-lg border border-red-900 px-4 py-2 text-sm text-red-300 hover:bg-red-950/50 disabled:opacity-40"
+            onClick={() => {
+              setAccountOpen(true);
+              setAccountConfirmation("");
+              setAccountError("");
+            }}
+          >
+            Delete account
+          </button>
+        </div>
+        {accountOpen && (
+          <form
+            className="space-y-4 border-t border-red-900/50 p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void confirmAccountDeletion();
+            }}
+          >
+            <p className="text-sm font-medium text-red-300">
+              Permanently delete your account?
+            </p>
+            <p className="text-sm text-zinc-400">
+              Your account will be deleted and workspace cleanup will follow
+              automatically. This cannot be undone.
+            </p>
+            <button
+              type="button"
+              className={button}
+              disabled={!workspace || deletingAccount}
+              onClick={() => downloadData("json")}
+            >
+              Export workspace first
+            </button>
+            {exportError && (
+              <p role="alert" className="text-sm text-red-400">
+                {exportError}
+              </p>
+            )}
+            <label htmlFor="account-confirmation" className="block text-sm">
+              Type DELETE MY ACCOUNT to confirm.
+            </label>
+            <input
+              id="account-confirmation"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              value={accountConfirmation}
+              disabled={deletingAccount}
+              onChange={(e) => setAccountConfirmation(e.target.value)}
+              className="w-full rounded-lg border border-zinc-700 bg-[#111214] px-3 py-2 text-sm"
+              placeholder="DELETE MY ACCOUNT"
+            />
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className={button}
+                disabled={deletingAccount}
+                onClick={() => {
+                  setAccountOpen(false);
+                  setAccountConfirmation("");
+                  setAccountError("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  !user ||
+                  accountConfirmation !== "DELETE MY ACCOUNT" ||
+                  deletingAccount ||
+                  busy ||
+                  clearing
+                }
+                className="rounded-lg bg-red-800 px-4 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-40"
+              >
+                {deletingAccount ? "Deleting…" : "Delete permanently"}
+              </button>
+            </div>
+            {accountError && (
+              <p role="alert" className="text-sm text-red-400">
+                {accountError}
+              </p>
+            )}
+          </form>
+        )}
       </section>
 
       {/* FOOTER */}
